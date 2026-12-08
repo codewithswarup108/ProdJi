@@ -20,7 +20,7 @@ if (isProduction && !isVercelDemo && process.env.ALLOW_DEMO_AUTH !== 'true') con
 const demoAuthAvailable = !isProduction || process.env.ALLOW_DEMO_AUTH === 'true' || isVercelDemo
 const originAllowed = (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin))
 const io = new Server(server, {
-  path: isVercelDemo ? '/api/index/socket.io' : '/socket.io',
+  path: isVercelDemo ? '/api/socket-io' : '/socket.io',
   cors: { origin: originAllowed },
 })
 let storeWatchStarted = false
@@ -52,10 +52,9 @@ app.use((req, _res, next) => {
 if (isVercelDemo) {
   server.prependListener('upgrade', req => {
     const url = new URL(req.url, 'http://localhost')
-    const route = url.searchParams.get('__prodji_path')
-    if (route?.replace(/^\/+|\/+$/g, '') === 'index/socket.io') {
-      url.searchParams.delete('__prodji_path')
-      req.url = `/api/index/socket.io/${url.search}`
+    if (url.searchParams.get('__socket_path') === 'socket.io') {
+      url.searchParams.delete('__socket_path')
+      req.url = `/api/socket-io${url.search}`
     }
   })
 }

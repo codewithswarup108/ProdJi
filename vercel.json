@@ -4,6 +4,14 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/socket-io/socket.io",
+      "destination": "/api/socket-io?__socket_path=socket.io"
+    },
+    {
+      "source": "/api/socket-io/socket.io/:path*",
+      "destination": "/api/socket-io?__socket_path=socket.io"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/index?__prodji_path=:path*"
     }
