@@ -1,0 +1,10 @@
+export type Role = 'admin' | 'manager' | 'supervisor' | 'worker' | 'guest'
+export type User = { id:string; name:string; role:Role; departmentId:string|null; title:string; initials:string }
+export type Department = { id:string; name:string; lead:string; target:number; completed:number; color:string }
+export type Task = { id:string; title:string; departmentId:string; assigneeId:string; assignee:string; target:number; unit:string; priority:string; status:string; due:string; progress:number }
+export type Update = { id:string; taskId:string; taskTitle:string; departmentId:string; workerId:string; worker:string; quantity:number; note:string; status:string; createdAt:string }
+export type Material = { id:string; name:string; code:string; stock:number; unit:string; min:number; movement:string; area:string }
+export type Inbound = { id:string;po:string;materialId:string;material:string;code:string;quantity:number;unit:string;supplier:string;carrier:string;dock:string;departmentId:string;destination:string;status:'ordered'|'in_transit'|'arrived'|'received';eta:string;createdAt:string;dispatchedAt:string|null;arrivedAt:string|null;receivedAt:string|null;receivedBy:string|null;lot:string;quality:string }
+export type Transaction = {id:string;materialId:string;material:string;type:'receipt'|'issue'|'return';quantity:number;unit:string;reference:string;note:string;actor:string;createdAt:string}
+export type Vehicle = {id:string;name:string;line:string;build:string;stage:string;progress:number;color:string}
+export type Bootstrap = {organization:{name:string;legalName:string;location:string;plant:string};user:User;departments:Department[];tasks:Task[];updates:Update[];materials:Material[];inbound:Inbound[];transactions:Transaction[];vehicles:Vehicle[];issues:{id:string;title:string;severity:string;status:string;departmentId:string}[];notifications:{id:string;title:string;detail:string;type:string;read:boolean;createdAt:string}[];users:User[];weekly:{day:string;planned:number;actual:number}[];quality:{firstPassYield:number};metrics:{target:number;verified:number;submitted:number;tasksActive:number;people:number;pending:number}}

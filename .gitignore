@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.vite/
+coverage/
+.cache/
+.env
+.env.*
+!.env.example
+server/data/*.json
+server/data/*.tmp
+npm-debug.log*
+*.log
