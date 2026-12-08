@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { MongoClient } from 'mongodb'
 
 const defaultDir = process.env.VERCEL === '1' ? path.join('/tmp', 'prodji-demo') : path.join(path.dirname(fileURLToPath(import.meta.url)), 'data')
 const dir = process.env.PRODJI_DATA_DIR ? path.resolve(process.env.PRODJI_DATA_DIR) : defaultDir
@@ -76,25 +77,95 @@ const initial = () => ({
 
 let state
 let queue = Promise.resolve()
+let mongoClientPromise
+const mongoCollectionName = 'plantState'
+const mongoDocumentId = 'sh-industries-pune'
+
+function normalize(data) {
+  if (data.organization?.id !== 'sh-industries' || !Array.isArray(data.inbound)) data = initial()
+  if (Array.isArray(data.users) && !data.users.some(user => user.id === 'u-guest')) data.users.push({ id: 'u-guest', name: 'Gaurav Vaidya', role: 'guest', departmentId: null, title: 'Read-only guided demo', initials: 'GV', active: true })
+  return data
+}
+
+async function getMongoCollection() {
+  const uri = process.env.MONGODB_URI
+  if (!uri) return null
+  if (!mongoClientPromise) {
+    const client = new MongoClient(uri, { maxPoolSize: 5, serverSelectionTimeoutMS: 10000 })
+    mongoClientPromise = client.connect().catch(error => { mongoClientPromise = null; throw error })
+  }
+  const client = await mongoClientPromise
+  return client.db(process.env.MONGODB_DB || 'prodji').collection(mongoCollectionName)
+}
+
+async function loadMongoData(collection) {
+  let document = await collection.findOne({ _id: mongoDocumentId })
+  if (!document) {
+    const data = normalize(initial())
+    try { await collection.insertOne({ _id: mongoDocumentId, version: 0, data, updatedAt: new Date() }) }
+    catch (error) { if (error?.code !== 11000) throw error }
+    document = await collection.findOne({ _id: mongoDocumentId })
+  }
+  return normalize(document.data)
+}
+
 export async function loadStore() {
+  const collection = await getMongoCollection()
+  if (collection) return loadMongoData(collection)
   if (state) return state
   await fs.mkdir(dir, { recursive: true })
-  try {
-    state = JSON.parse(await fs.readFile(file, 'utf8'))
-    if (state.organization?.id !== 'sh-industries' || !Array.isArray(state.inbound)) state = initial()
-    if (Array.isArray(state.users) && !state.users.some(user => user.id === 'u-guest')) state.users.push({ id: 'u-guest', name: 'Gaurav Vaidya', role: 'guest', departmentId: null, title: 'Read-only guided demo', initials: 'GV', active: true })
-  } catch { state = initial() }
+  try { state = normalize(JSON.parse(await fs.readFile(file, 'utf8'))) }
+  catch { state = normalize(initial()) }
   await persist()
   return state
 }
+
 async function persist() {
   const tmp = `${file}.tmp`
   await fs.writeFile(tmp, JSON.stringify(state, null, 2))
   await fs.rename(tmp, file)
 }
+
+async function mutateMongo(collection, fn) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const document = await collection.findOne({ _id: mongoDocumentId })
+    const working = normalize(structuredClone(document.data))
+    const result = await fn(working)
+    if (result?.noPersist) return result
+    const saved = await collection.updateOne(
+      { _id: mongoDocumentId, version: document.version },
+      { $set: { data: working, updatedAt: new Date() }, $inc: { version: 1 } },
+    )
+    if (saved.matchedCount === 1) return result
+  }
+  throw new Error('The plant data changed repeatedly. Please retry your update.')
+}
+
 export async function mutate(fn) {
-  const job = queue.then(async () => { await loadStore(); const result = await fn(state); if (!result?.noPersist) await persist(); return result })
+  const job = queue.then(async () => {
+    const collection = await getMongoCollection()
+    if (collection) {
+      await loadMongoData(collection)
+      return mutateMongo(collection, fn)
+    }
+    await loadStore()
+    const result = await fn(state)
+    if (!result?.noPersist) await persist()
+    return result
+  })
   queue = job.catch(() => {})
   return job
 }
-export async function resetStore() { state = initial(); await fs.mkdir(dir, { recursive: true }); await persist(); return state }
+
+export async function resetStore() {
+  const collection = await getMongoCollection()
+  if (collection) {
+    const data = normalize(initial())
+    await collection.updateOne({ _id: mongoDocumentId }, { $set: { data, updatedAt: new Date() }, $inc: { version: 1 } }, { upsert: true })
+    return data
+  }
+  state = normalize(initial())
+  await fs.mkdir(dir, { recursive: true })
+  await persist()
+  return state
+}

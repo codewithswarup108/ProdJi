@@ -46,10 +46,10 @@ React + TypeScript + Vite
   ├── REST client + authenticated Socket.IO client
   └── Express API + role/department authorization
         ├── receipt/stock/notification state changes
-        └── local JSON demo store (server/data/demo.json)
+        └── MongoDB Atlas shared plant-state document (with local JSON fallback)
 ```
 
-MongoDB has not been connected yet. The local JSON adapter provides durable, atomic writes for a single-instance demonstration and is not a multi-process production store. When credentials are ready, replace `server/store.js` with Mongoose repositories and transaction-backed organization-scoped models. The local demo uses role selection instead of password authentication. Production mode requires a 32-character `JWT_SECRET` and explicit `CLIENT_ORIGIN`; demo role login is disabled unless `ALLOW_DEMO_AUTH=true` is deliberately enabled for a controlled presentation. Configure real authentication before making the app a public employee portal.
+When `MONGODB_URI` is configured, the API stores the shared demo state in the `prodji.plantState` collection and uses version checks to avoid overwriting concurrent changes. Without it, local development uses the JSON fallback. The local demo uses role selection instead of password authentication. Production mode requires a 32-character `JWT_SECRET`; Vercel uses same-origin API requests and refreshes visible workspace data every three seconds. This is near-real-time polling for the prototype, not a carrier GPS feed or instant push channel. Configure real authentication before making the app a public employee portal.
 
 ## Google Maps handoff
 
@@ -77,4 +77,4 @@ The supplied development prompt does not state a numeric repository-size cap. It
 
 ## Deployment readiness
 
-Vercel serves the Vite build from `dist` and routes `/api/*` to the Express function in `api/[...path].js`. Add `JWT_SECRET` (at least 32 random characters) in the Vercel project's Environment Variables, then redeploy. Vercel enables the public role picker for this fictional demo; other production deployments require `ALLOW_DEMO_AUTH=true` to enable it. `CLIENT_ORIGIN` is optional for this same-origin deployment; set it only if you host the UI on a separate domain. The function uses `/tmp` for its demo JSON store, which is temporary and can reset between serverless instances. The deployed demo refreshes workspace state every 10 seconds; local development retains Socket.IO updates. This deployment is for presentation with fictional seed data, not persistent factory operations. MongoDB is intentionally not required.
+Vercel serves the Vite build from `dist` and routes `/api/*` to one Express function to stay within the Hobby function limit. Configure `JWT_SECRET`, `MONGODB_URI`, and `MONGODB_DB=prodji` in Vercel Environment Variables, then redeploy. The Atlas URI must stay server-side and must never be added to a `VITE_*` variable or committed. The first API request seeds the fictional S&H plant state if the shared document is empty. Vercel enables the public role picker for this fictional demo. The demo is intended for presentation, not persistent factory operations.
