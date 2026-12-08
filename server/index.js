@@ -10,12 +10,14 @@ const server = http.createServer(app)
 const PORT = Number(process.env.PORT || 4000)
 const isProduction = process.env.NODE_ENV === 'production'
 const configuredOrigins = (process.env.CLIENT_ORIGIN || '').split(',').map(origin => origin.trim()).filter(Boolean)
-const allowedOrigins = configuredOrigins.length ? configuredOrigins : isProduction ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173']
+const allowedOrigins = configuredOrigins.length ? configuredOrigins : ['http://localhost:5173', 'http://127.0.0.1:5173']
 const SECRET = process.env.JWT_SECRET || 'prodji-demo-only-change-before-deploy'
 if (isProduction && (!process.env.JWT_SECRET || SECRET.length < 32)) throw new Error('Production requires a JWT_SECRET with at least 32 characters.')
-if (isProduction && !configuredOrigins.length) throw new Error('Production requires CLIENT_ORIGIN with the deployed frontend origin.')
-if (isProduction && process.env.ALLOW_DEMO_AUTH !== 'true') console.warn('Demo role login is disabled in production. Set ALLOW_DEMO_AUTH=true only for a controlled presentation.')
-const demoAuthAvailable = !isProduction || process.env.ALLOW_DEMO_AUTH === 'true'
+if (isProduction && !configuredOrigins.length) console.info('CLIENT_ORIGIN is unset; same-origin browser requests are allowed.')
+const isVercelDemo = process.env.VERCEL === '1'
+if (isProduction && !isVercelDemo && process.env.ALLOW_DEMO_AUTH !== 'true') console.warn('Demo role login is disabled in production. Set ALLOW_DEMO_AUTH=true for a controlled presentation.')
+// This app is seeded with fictional data and exposes its role picker as a public demo.
+const demoAuthAvailable = !isProduction || process.env.ALLOW_DEMO_AUTH === 'true' || isVercelDemo
 const originAllowed = (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin))
 const io = new Server(server, { cors: { origin: originAllowed } })
 app.disable('x-powered-by')
@@ -26,7 +28,10 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
   next()
 })
-app.use(cors({ origin: originAllowed }))
+app.use((req, res, next) => cors({ origin: (origin, callback) => {
+  const host = req.headers.host
+  callback(null, !origin || allowedOrigins.includes(origin) || origin === `https://${host}` || origin === `http://${host}`)
+} })(req, res, next))
 app.use(express.json({ limit: '1mb' }))
 function auth(req, res, next) {
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
@@ -152,4 +157,8 @@ app.post('/api/issues', auth, allow('worker','supervisor','manager','admin'), as
 app.post('/api/notifications/:id/read',auth,async(req,res)=>{const item=await mutate(s=>{const n=s.notifications.find(x=>x.id===req.params.id);if(n)n.read=true;return n});if(!item)return res.status(404).json({error:'Notification not found.'});res.json(item)})
 app.post('/api/demo/reset',auth,allow('admin'),async(_req,res)=>{await resetStore();io.to('org:sh-industries').emit('demo:reset');res.json({ok:true})})
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:'Something went wrong. Please try again.'})})
-loadStore().then(()=>server.listen(PORT,()=>console.log(`ProdJi API listening on http://localhost:${PORT}`))).catch(err=>{console.error('Could not initialize data store',err);process.exitCode=1})
+export default app
+
+if (process.env.VERCEL !== '1') {
+  loadStore().then(()=>server.listen(PORT,()=>console.log(`ProdJi API listening on http://localhost:${PORT}`))).catch(err=>{console.error('Could not initialize data store',err);process.exitCode=1})
+}

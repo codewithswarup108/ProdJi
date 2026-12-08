@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const defaultDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data')
+const defaultDir = process.env.VERCEL === '1' ? path.join('/tmp', 'prodji-demo') : path.join(path.dirname(fileURLToPath(import.meta.url)), 'data')
 const dir = process.env.PRODJI_DATA_DIR ? path.resolve(process.env.PRODJI_DATA_DIR) : defaultDir
 const file = path.join(dir, 'demo.json')
 const iso = minutes => new Date(Date.now() - minutes * 60_000).toISOString()
