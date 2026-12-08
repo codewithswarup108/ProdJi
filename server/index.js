@@ -3,7 +3,7 @@ import http from 'node:http'
 import cors from 'cors'
 import jwt from 'jsonwebtoken'
 import { Server } from 'socket.io'
-import { loadStore, mutate, resetStore } from './store.js'
+import { loadStore, mutate, resetStore, subscribeToStoreChanges } from './store.js'
 
 const app = express()
 const server = http.createServer(app)
@@ -19,7 +19,12 @@ if (isProduction && !isVercelDemo && process.env.ALLOW_DEMO_AUTH !== 'true') con
 // This app is seeded with fictional data and exposes its role picker as a public demo.
 const demoAuthAvailable = !isProduction || process.env.ALLOW_DEMO_AUTH === 'true' || isVercelDemo
 const originAllowed = (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin))
-const io = new Server(server, { cors: { origin: originAllowed } })
+const io = new Server(server, {
+  path: isVercelDemo ? '/api/socket.io' : '/socket.io',
+  cors: { origin: originAllowed },
+})
+let storeWatchStarted = false
+const broadcastPlantChange = () => io.to('org:sh-industries').emit('plant:changed')
 app.disable('x-powered-by')
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -33,6 +38,27 @@ app.use((req, res, next) => cors({ origin: (origin, callback) => {
   callback(null, !origin || allowedOrigins.includes(origin) || origin === `https://${host}` || origin === `http://${host}`)
 } })(req, res, next))
 app.use(express.json({ limit: '1mb' }))
+app.use((req, _res, next) => {
+  if (isVercelDemo) {
+    const url = new URL(req.url, 'http://localhost')
+    const route = url.searchParams.get('__prodji_path')
+    if (route) {
+      url.searchParams.delete('__prodji_path')
+      req.url = `/api/${route.replace(/^\/+/, '')}${url.search}`
+    }
+  }
+  next()
+})
+if (isVercelDemo) {
+  server.prependListener('upgrade', req => {
+    const url = new URL(req.url, 'http://localhost')
+    const route = url.searchParams.get('__prodji_path')
+    if (route?.replace(/^\/+|\/+$/g, '') === 'socket.io') {
+      url.searchParams.delete('__prodji_path')
+      req.url = `/api/socket.io/${url.search}`
+    }
+  })
+}
 function auth(req, res, next) {
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
   try { req.user = jwt.verify(token, SECRET); next() }
@@ -54,6 +80,14 @@ io.on('connection', socket => {
   socket.join('org:sh-industries')
   if (socket.user.departmentId) socket.join(`department:${socket.user.departmentId}`)
   socket.join(`role:${socket.user.role}`)
+  if (isVercelDemo && !storeWatchStarted) {
+    storeWatchStarted = true
+    subscribeToStoreChanges(broadcastPlantChange)
+      .catch(error => {
+        storeWatchStarted = false
+        console.error('MongoDB live updates unavailable:', error.message)
+      })
+  }
 })
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'ProdJi API', time: new Date().toISOString() }))
 app.get('/api/auth/demo-users', async (_req, res) => { if (!demoAuthAvailable) return res.status(404).json({ error: 'Demo sign-in is disabled.' }); const s = await loadStore(); res.json(s.users.filter(u => u.active).map(({ id, name, role, departmentId, title, initials }) => ({ id, name, role, departmentId, title, initials }))) })
@@ -157,6 +191,7 @@ app.post('/api/issues', auth, allow('worker','supervisor','manager','admin'), as
 app.post('/api/notifications/:id/read',auth,async(req,res)=>{const item=await mutate(s=>{const n=s.notifications.find(x=>x.id===req.params.id);if(n)n.read=true;return n});if(!item)return res.status(404).json({error:'Notification not found.'});res.json(item)})
 app.post('/api/demo/reset',auth,allow('admin'),async(_req,res)=>{await resetStore();io.to('org:sh-industries').emit('demo:reset');res.json({ok:true})})
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:'Something went wrong. Please try again.'})})
+export { app, io, server }
 export default app
 
 if (process.env.VERCEL !== '1') {

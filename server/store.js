@@ -78,6 +78,9 @@ const initial = () => ({
 let state
 let queue = Promise.resolve()
 let mongoClientPromise
+let mongoChangeStream
+let mongoChangeStreamPromise
+const changeListeners = new Set()
 const mongoCollectionName = 'plantState'
 const mongoDocumentId = 'sh-industries-pune'
 
@@ -96,6 +99,44 @@ async function getMongoCollection() {
   }
   const client = await mongoClientPromise
   return client.db(process.env.MONGODB_DB || 'prodji').collection(mongoCollectionName)
+}
+
+async function ensureMongoChangeStream() {
+  if (mongoChangeStream || !process.env.MONGODB_URI) return
+  if (!mongoChangeStreamPromise) {
+    mongoChangeStreamPromise = getMongoCollection().then(collection => {
+      const stream = collection.watch([
+        { $match: { 'documentKey._id': mongoDocumentId } },
+      ])
+      stream.on('change', change => {
+        if (change.operationType === 'update' || change.operationType === 'insert' || change.operationType === 'replace') {
+          for (const listener of changeListeners) listener()
+        }
+      })
+      stream.on('error', error => {
+        mongoChangeStream = null
+        mongoChangeStreamPromise = null
+        console.error('MongoDB change stream stopped:', error.message)
+        setTimeout(() => ensureMongoChangeStream().catch(() => {}), 2000).unref?.()
+      })
+      mongoChangeStream = stream
+    }).catch(error => {
+      mongoChangeStreamPromise = null
+      throw error
+    })
+  }
+  await mongoChangeStreamPromise
+}
+
+export async function subscribeToStoreChanges(listener) {
+  changeListeners.add(listener)
+  try {
+    await ensureMongoChangeStream()
+  } catch (error) {
+    changeListeners.delete(listener)
+    throw error
+  }
+  return () => changeListeners.delete(listener)
 }
 
 async function loadMongoData(collection) {
