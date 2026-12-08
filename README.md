@@ -14,7 +14,7 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-Open `http://localhost:5173`. The API and Socket.IO server listen on port `4000`; health check: `GET /api/health`. The sign-in page offers five representative plant roles and a read-only Guest walkthrough. `npm run seed` restores the S&H seed records; `npm test` (or `npm run verify:demo`) starts a temporary local API, checks role permissions, inbound handoffs, real-time notifications, stock receipt, and production verification, then resets the seed data at the end.
+Open `http://localhost:5173`. The API and Socket.IO server listen on port `4000`; health check: `GET /api/health`. The sign-in page offers five representative plant roles and a read-only Guest walkthrough. `npm run seed` restores the S&H seed records. `npm test` (or `npm run verify:demo`) starts an isolated temporary API and verifies authentication, role and department boundaries, invalid input, shipment arrival notifications, inventory receipt and ledger updates, production submission and supervisor review, and duplicate-receipt protection. It restores and removes its temporary data when complete.
 
 ## Inbound material flow
 
@@ -57,7 +57,7 @@ The handoff guide links to a Google Maps URL search for Pune. This uses Google's
 
 ## Submission size
 
-The supplied development prompt does not state a numeric repository-size cap. It requires excluding `node_modules`, build caches, secrets, duplicate files, and unnecessary large files. These are ignored by `.gitignore`; the local JSON runtime data is also ignored and can be recreated with `npm run seed`.
+Competition guideline: keep the public repository below **10 MB** and on one branch. The checked-in project files are about **0.35 MB**; `node_modules`, build output, caches, local JSON data, and secrets are excluded by `.gitignore`. Recreate local demo data with `npm run seed`.
 
 ## Core endpoints
 
